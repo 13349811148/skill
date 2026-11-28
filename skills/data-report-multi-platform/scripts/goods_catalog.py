@@ -14,6 +14,7 @@ class GoodsCatalog:
 
     @classmethod
     def from_sheets(cls, sheets):
+        from shipment_cartons import read_headers, manual_cost_codes
         records = {}
         for sheet in sheets:
             for pos, raw in enumerate(sheet.rows[:20]):
@@ -31,11 +32,17 @@ class GoodsCatalog:
                         continue
                     record = {'code': code, 'name': text(row.get('产品名称')), 'unit': text(row.get('基础单位')),
                               'kind': kind, 'bom': text(row.get('货品编码（组合内）')) if kind == '组合装' else ''}
+                    policy = read_headers(row)
+                    if policy is not None:
+                        record['carton'] = policy
                     if key in records and records[key] != record:
                         raise ValueError(f'货品编码或组合装定义冲突: {code}')
                     records[key] = record
                 break
-        return cls(records)
+        result = cls(records)
+        result.carton_enabled = any('carton' in r for r in records.values())
+        result.manual_carton_overrides = manual_cost_codes(sheets)
+        return result
 
     def expand(self, code, ancestors=()):
         key = normalize_match_code(code)

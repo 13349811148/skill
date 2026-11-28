@@ -48,6 +48,7 @@ from handoff_protection import (
 from order_line_protection import classify_order_line
 from product_cost_rules import apply_product_cost_rules, product_output_row
 from shipping_costs import load_database_shipping, capture_shipping_order, apply_shipping_cost
+from parcel_shipping import prepare
 from promotion_protection import (
     PromotionProtectionError,
     PromotionSnapshotRow,
@@ -1741,6 +1742,7 @@ def build_report(
         product_exports,
         marketing_rows,
     )
+    prepare(order_rows.values(), shipping_table)
     promo_costs, promo_warnings = load_promo_costs(database_root, target_dates)
     product_sales: dict[tuple[str, str, str], float] = defaultdict(float)
     for aggregate in order_rows.values():

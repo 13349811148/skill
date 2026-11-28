@@ -115,7 +115,8 @@ class ShippingPolicyTests(unittest.TestCase):
         aggregate = {}
         capture_shipping_order(aggregate, {"省": "辽宁省", "市": "沈阳市"}, 1, "A", "订单/行2")
         capture_shipping_order(aggregate, {"省": "安徽省", "市": "合肥市"}, 3, "A", "订单/行3")
-        row = {"SKU编码": "A", "实际成交数量（去退款去补单后）": 4, "实际成交金额（去退款去补单后）":400, "到手价": 100, "产品成本": 10}
+        row = {"日期": "2026-10-31", "SKU编码": "A", "实际成交数量（去退款去补单后）": 4,
+               "实际成交金额（去退款去补单后）": 400, "到手价": 100, "产品成本": 10}
         warnings, log = [], {}
         apply_shipping_cost(row, aggregate, self.table(), warnings, log)
         apply_product_cost_rules(row)

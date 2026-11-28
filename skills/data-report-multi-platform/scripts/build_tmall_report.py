@@ -52,6 +52,7 @@ from portable_reports import read_workbook_sheets as read_portable_sheets
 import tmall_v3
 from product_cost_rules import TMALL_PLATFORM_COST_RATE, apply_product_cost_rules, product_output_row
 from shipping_costs import load_database_shipping, capture_shipping_order, apply_shipping_cost
+from parcel_shipping import prepare, tmall_child_shipment
 from promotion_protection import (
     PromotionProtectionError,
     PromotionSnapshotRow,
@@ -1031,8 +1032,9 @@ def load_order_aggregates(
                 current["实际成交数量（去退款去补单后）"] += quantity
                 current["商家实收金额(元)"] += number(merchant_receipt)
                 current["实际成交金额（去退款去补单后）"] += number(merchant_receipt)
-                capture_shipping_order(current, row, quantity, merchant_spec_code,
-                                       f"{path.name}/{sheet.sheet_name}/行{row_number}")
+                shipment, confirmed = tmall_child_shipment(row, child_order_col, main_order_col)
+                capture_shipping_order(current, shipment, quantity, merchant_spec_code,
+                                       f"{path.name}/{sheet.sheet_name}/行{row_number}", confirmed_parcel=confirmed)
                 if text(merchant_receipt) != "" and number(merchant_receipt) == 0:
                     current["实收金额为0数量"] += quantity
     missing_dates = (required_detail_dates or set()) - covered_detail_dates
@@ -1420,6 +1422,7 @@ def build_report(
         product_exports,
         required_detail_dates,
     )
+    prepare(order_rows.values(), shipping_table)
     wanxiang_costs, wanxiang_warnings = load_promo_costs(
         database_root,
         target_dates,

@@ -107,17 +107,24 @@ class ShippingTable:
 
 
 def capture_shipping_order(aggregate: dict, order: dict, quantity: float,
-                           code: str, source: str) -> None:
+                           code: str, source: str, *, confirmed_parcel=False) -> None:
     """Called only after the normal exclusion/review/dedup gates accept a line."""
     if quantity <= 0:
         return
     province = next((text(order.get(h)) for h in PROVINCE_HEADERS if text(order.get(h))), "")
     city = next((text(order.get(h)) for h in CITY_HEADERS if text(order.get(h))), "")
-    key = (normalize_match_code(code), province, city)
+    from parcel_shipping import identity
+    order_id, tracking, carrier = identity(order)
+    key = (normalize_match_code(code), province, city, order_id, tracking, source)
     contexts = aggregate.setdefault("_运费订单", {})
     context = contexts.setdefault(key, {"编码": code, "省": province, "市": city,
-                                        "数量": 0.0, "来源示例": source})
+                                        "数量": 0.0, "来源示例": source,
+                                        "订单号": order_id, "运单号": tracking,
+                                        "快递公司": carrier, "日期": aggregate.get('日期'),
+                                        "店铺": aggregate.get('店铺名称')})
     context["数量"] += quantity
+    if confirmed_parcel and tracking:
+        context["_按实际运单"] = True
 
 
 def apply_shipping_cost(row: dict, aggregate: dict, table: ShippingTable,
@@ -130,6 +137,11 @@ def apply_shipping_cost(row: dict, aggregate: dict, table: ShippingTable,
         return
     code = text(row.get("SKU编码") or row.get("商品SKU"))
     contexts = list(aggregate.get("_运费订单", {}).values())
+    from shipment_cartons import row_unit
+    product = row_unit(aggregate, quantity)
+    if product is not None:
+        row["产品成本"] = float(product)
+        cost_log.update({"产品成本": float(product), "成本来源": "产品成本表分项与本次订单纸箱分摊"})
     whole_row_reason = text(aggregate.get("_运费整行估算原因"))
     if whole_row_reason:
         contexts = [{"编码": code, "省": "", "市": "", "数量": quantity, "来源示例": whole_row_reason}]
@@ -144,7 +156,7 @@ def apply_shipping_cost(row: dict, aggregate: dict, table: ShippingTable,
         if normalize_match_code(context_code) != normalize_match_code(code):
             quote = ShippingQuote(None, "", "同一报表行的订单编码与最终SKU编码冲突")
         else:
-            quote = table.select(context_code, context["省"], context["市"])
+            quote = context.get('_包裹报价') or table.select(context_code, context["省"], context["市"])
         sources.append(f"{context['省']}/{context['市']}×{count:g}件：{quote.source or quote.reason}")
         if quote.amount is None:
             missing.append(f"{context_code or '编码为空'}/{context['省']}/{context['市']}×{count:g}件；"
@@ -166,21 +178,25 @@ def apply_shipping_cost(row: dict, aggregate: dict, table: ShippingTable,
     else:
         row["快递成本"] = total_cost / quantity
         remark = "快递成本按收货地区报价预估，黑吉辽圆通、其他取低价"
+        if any(c.get('_包裹报价') for c in contexts):
+            remark += '；快递按订单拆包/同运单合包计费，按重量分摊'
         if estimates:
             labels = "；".join(dict.fromkeys(estimates))
             status += "；估算来源：" + labels
             remark += "；运费估算说明：" + labels.replace("；", "，")
     own_remarks = {"运费未完整匹配，综合成本及利润留空", "快递成本按收货地区报价预估，黑吉辽圆通、其他取低价"}
-    preserved = [s for s in text(row.get("备注")).split("；") if s and s not in own_remarks and not s.startswith("运费估算说明：")]
+    preserved = [s for s in text(row.get("备注")).split("；") if s and s not in own_remarks and s != '快递按订单拆包/同运单合包计费，按重量分摊' and not s.startswith("运费估算说明：")]
     row["备注"] = "；".join([*preserved, remark])
     cost_log.update({"快递成本": row["快递成本"], "运费来源": "；".join(sources), "运费匹配状态": status})
 
 
 def load_shipping_table(path: Path) -> tuple[ShippingTable, list[str]]:
     """Load both region matrices, retaining invalid quotes as unknown values."""
+    from parcel_shipping import configure
     table = ShippingTable()
     warnings = []
     if not path.is_file():
+        configure(table, path, {})
         return table, [f"运费成本表不存在，快递成本及相关利润留空：{path}"]
     from openpyxl import load_workbook
     from openpyxl.utils import get_column_letter
@@ -260,6 +276,7 @@ def load_shipping_table(path: Path) -> tuple[ShippingTable, list[str]]:
     if measurements:
         from shipping_estimates import nominal_weights, fill_same_weight_quotes
         fill_same_weight_quotes(table, measurements, nominal_weights(path.parent / "产品成本.xlsx"))
+    configure(table, path, measurements)
     codes = {key[0] for key in table.prices}
     usable = {key[0] for key, quote in table.prices.items() if quote.amount is not None}
     warnings.append(f"运费成本表按已保存的地区报价读取：编码{len(codes)}个，可用报价编码{len(usable)}个；"
