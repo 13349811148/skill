@@ -6,7 +6,7 @@ from data_quality_protection import optional_number, normalize_match_code, text
 
 OTHER_COST_RATE = 0.167
 PLATFORM_COST_RATE = 0.007
-TMALL_PLATFORM_COST_RATE = 0.01
+TMALL_PLATFORM_COST_RATE = 0.034
 NEW_COST_COLUMNS = ("综合成本", "快递成本", "其他均摊成本", "平台费用")
 REMOVED_COLUMNS = ("店铺费用", "平摊管理费用")
 REMOVED_REPORT_COLUMNS = ("活动价", "报名价", "每单补贴金额", "总补贴金额",
